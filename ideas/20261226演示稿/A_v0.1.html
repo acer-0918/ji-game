@@ -1,0 +1,164 @@
+<!doctype html><html lang="zh"><meta charset="UTF-8"><title>来 Ji · 课间对决 ｜ A v0.1</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#091221;color:#ffedcf;font:15px "Microsoft YaHei",sans-serif;display:grid;place-content:center;height:100dvh}main{width:min(100vw,calc((100dvh - 66px)*16/9),1600px)}canvas{width:100%;display:block;touch-action:none}footer{display:flex;align-items:center;gap:12px;padding:10px}span{margin-left:auto;color:#c0d4db}button{font:inherit;cursor:pointer;color:inherit;background:#192b40;border:1px solid #41556b;padding:7px 14px;border-radius:7px}button:hover{color:#ffcf79}@media(max-width:680px){span{display:none}}</style>
+<main><canvas id="arena" width="1280" height="720"></canvas><footer><button id="again">重播演示</button><button id="tryit">自己出招</button><button id="pause">暂停</button><span>来 Ji　/　A · v0.1　　有声版见 MP4</span></footer></main>
+<script>
+// v0.1 | 全部坐标在 1280×720 逻辑画布上。动画和离线渲染共享 draw(t)。
+const c=arena.getContext('2d'), bg=new Image(), pi=Math.PI, tau=2*pi, beat=.8, cycle=beat*3;
+const navy='#101a31',cream='#fff4d7',gold='#ffcf65',blue='#7ef2f5',red='#ff7655';
+const names=['蓄力','小刀','大刀','冰刀','火刀','鬼刀','六脉','大炮','普防','超防','无敌防'];
+const cost=[0,1,2,3,4,5,6,7,0,1,2], me=[1,8,8,0,2,0,4,1,0,2], he=[0,4,2,0,1,0,8,1,0,1];
+const atk=a=>a>0&&a<8?a:0, df=a=>[3,6,7][a-8]||0;
+const start=()=>({hp:[3,4],ji:[1,5]});
+function settle(s,a,b,i){
+ let z=[a,b],d=z.map((x,k)=>+(atk(z[1-k])>Math.max(atk(x),df(x)))),hp=s.hp.map((x,k)=>x-d[k]);
+ let ji=s.ji.map((x,k)=>x-cost[z[k]]+(z[k]===0?(k?1:3):0));
+ let flower=(i+2)%3===0&&Math.min(...hp)>0;
+ return {hp,ji,d,flower,result:d[0]?'受击  −1':d[1]?'命中  −1':atk(a)&&atk(b)?'相杀':atk(a)||atk(b)?'格挡':'蓄力'};
+}
+function next(s){return {...s,ji:[s.ji[0]+Number(s.flower),s.ji[1]]}}
+let live=false,choices=[],aim=null;
+function state(i){let s=start();for(let k=0;k<i;k++){let q=settle(s,live?choices[k]??8:me[k],he[k],k);if(Math.min(...q.hp)<=0)return {...q,end:k};s=next(q)}return s}
+function box(x,y,w,h,r,f){c.fillStyle=f;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()}
+function label(s,x,y,n,f=cream,weight=800,align='center'){c.fillStyle=f;c.font=weight+' '+n+'px "Microsoft YaHei","Segoe UI",sans-serif';c.textAlign=align;c.textBaseline='middle';c.fillText(s,x,y)}
+function path(p,f,l=0,edge=navy){let a=new Path2D(p);c.fillStyle=f;c.fill(a);if(l){c.strokeStyle=edge;c.lineWidth=l;c.lineJoin='round';c.stroke(a)}}
+function ring(x,y,r,col,w=1,a=0,b=tau){c.beginPath();c.arc(x,y,r,a,b);c.strokeStyle=col;c.lineWidth=w;c.stroke()}
+function fade(a,fn){c.save();c.globalAlpha*=Math.max(0,Math.min(1,a));fn();c.restore()}
+const clamp=x=>Math.max(0,Math.min(1,x)),smooth=x=>(x=clamp(x),x*x*(3-2*x)),mix=(x,y,t)=>x+(y-x)*smooth(t);
+function badge(k,s){
+ c.save();c.translate(k?886:34,28);
+ box(0,0,360,98,15,'#0b172deb');box(16,17,5,26,2,k?red:blue);
+ label(k?'对手   /   坦克':'我方   /   刺客',34,30,21,cream,800,'left');
+ label(s.ji[k]+' Ji',331,31,30,gold,900,'right');
+ for(let j=0;j<(k?4:3);j++)box(19+j*40,61,35,15,3,j<s.hp[k]?(k?red:blue):'#39435a');
+ for(let j=0;j<7;j++)box(191+j*21,59,16,19,3,j<s.ji[k]?gold:'#39435a');
+ c.restore()
+}
+// 分区表同时用于绘制与命中检测。默认普防，指针离开有效区或费用不足时回退。
+let sectors=[];for(let k=1;k<=7;k++)sectors.push([k, -pi/2+(k-4)*.5,.25]);
+for(let k=8;k<=10;k++)sectors.push([k,pi/2+(9-k)*(tau-3.5)/3,(tau-3.5)/6]);
+const X=640,Y=473;
+function point(a){if(!a)return [X,Y];let r=sectors[a-1][1];return [X+133*Math.cos(r),Y+133*Math.sin(r)]}
+function hit(x,y){let r=Math.hypot(x-X,y-Y);if(r<76)return 0;if(r>195)return 8;let t=Math.atan2(y-Y,x-X);return sectors.find(([a,m,w])=>Math.abs(Math.atan2(Math.sin(t-m),Math.cos(t-m)))<=w)?.[0]??8}
+function wheel(a,s,u){
+ c.save();c.translate(X,Y);
+ c.shadowColor='#0008';c.shadowBlur=16;box(-183,-183,366,366,183,'#081329d9');c.shadowBlur=0;
+ for(let [k,m,w] of sectors){
+ let hot=k===a,ok=cost[k]<=s.ji[0],f=k>7?blue:gold;
+ c.beginPath();c.arc(0,0,hot?179:172,m-w+.012,m+w-.012);c.arc(0,0,79,m+w-.012,m-w+.012,true);c.closePath();
+ c.fillStyle=hot?f:!ok?'#172139':k>7?'#214059':'#354059';c.fill();c.strokeStyle=hot?cream:'#70849e85';c.lineWidth=hot?3:1;c.stroke();
+ let x=130*Math.cos(m),y=130*Math.sin(m),ink=hot?navy:ok?cream:'#8590a5';
+ label(cost[k],x,y-13,19,hot?navy:ok?f:ink);label(names[k],x,y+12,19,ink)
+ }
+ box(-72,-72,144,144,72,a===0?gold:navy);label('蓄力',0,-10,27,a===0?navy:cream);label('+3 Ji',0,20,18,a===0?navy:gold)
+ ring(0,0,186,'#fff4d759',3);ring(0,0,186,gold,5,-pi/2,-pi/2+tau*clamp(u/1.6));
+ let p=u%beat/beat;fade(1-p,()=>ring(0,0,185+p*36,cream,3));c.restore()
+}
+function cursor(x,y){c.save();c.translate(x,y);path('M0 0 L7 32 14 23 22 36 28 32 20 19 32 17Z',cream,3);c.restore()}
+// 预演光标先试探，再移动到最终落点。第一轮展示超防转小刀。
+function pointer(i,u){let from=point([9,1,0,8,8,8,2,0,8,1][i]),to=point(me[i]);return to.map((n,k)=>mix(from[k],n,(u-.82)/.48))}
+</script>
+<script>
+// 程序绘制的袖口、掌缘与手指，掌根为旋转支点。指枪仅用于小刀、大刀。
+function hand(x,y,side,rot,scale,mode,thin=1){
+ c.save();c.translate(x,y);c.scale(side*scale,scale);c.rotate(rot);
+ const skin='#ffcd99',shadow='#e48e68',ink='#361f2e';
+ if(scale<1){
+ let dx=(x-X)*side/scale+328,dy=(467-y)/scale;
+ let ex=dx*Math.cos(rot)+dy*Math.sin(rot),ey=-dx*Math.sin(rot)+dy*Math.cos(rot);
+ path('M-40 -10 Q-48 17 '+(ex-33)+' '+(ey-38)+' q-38 84 57 78 L31 18Z','#233052',5);
+ path('M-31 2 L'+(ex-28)+' '+(ey-33)+' l-5 22 L-16 24Z','#ff9c49');
+ path('M-12 8 L'+(ex-31)+' '+(ey+3)+' q15 44 63 18 L32 7Z','#ecdfcd',3)
+ }else{
+ path('M-39 -12 Q-89 73 -124 257 L42 257 38 49 28 -3Z','#e6e3da',5);
+ path('M-22 20 L-60 254 -115 254 -43 17Z','#263653',3);
+ path('M-34 34 L-87 253 -80 253 -26 34Z','#ff8436');
+ }
+ path('M-38 -16 L-52 28 34 41 37 -7Z','#192949',4);c.scale(thin,1);
+ path('M-33 -8 L-43 -73 Q-45 -102 -23 -105 L23 -102 Q46 -94 39 -62 L28 -1 Q12 9 -33 -8Z',skin,4,ink);
+ path('M-39 -80 Q-27 -33 30 -30 L26 -4 Q10 5 -30 -9Z',shadow);
+ for(let h=0;h<4;h++){
+ let xx=20-h*19,len=mode===0?[86,93,84,62][h]:h<mode?98:24;
+ c.save();c.translate(xx,-78);c.rotate((1.5-h)*(mode===0?.072:.04));
+ box(-11,-len,23,len+20,11,ink);box(-8,-len+3,17,len+15,9,skin);
+ box(-8,-len+12,4,len-1,2,shadow);box(-4,-len+5,8,9,4,'#ffe0b5');c.restore()
+ }
+ if(!mode)path('M31 -20 Q40 -42 59 -75 Q68 -92 55 -94 Q44 -95 30 -77 L14 -61',skin,3,ink);
+ else path('M22 -17 Q39 -27 46 -51 L61 -110 Q62 -127 49 -122 L28 -83 Q20 -72 0 -59',skin,4,ink);
+ path('M-24 -42 Q-3 -48 10 -34 Q-12 -44 -24 -42',shadow);
+ c.restore()
+}
+function hands(u,a,b,front){
+ let lock=u>=1.6, punch=lock?Math.sin(pi*clamp((u-1.6)/.75)):0;
+ let clap=lock?0:Math.pow((1+Math.cos(tau*u/beat))/2,5)*(u>1.22?0:1);
+ if(!front){for(let side of [-1,1]){
+ let sign=-side;
+ // 对面的双手从桌沿向内拍合，揭示前不暴露选择
+ hand(X+side*(250-clap*199-punch*36),427-22*clap,sign,.32-.12*clap,.72,lock&&atk(b)?Math.min(2,b):0);
+ }return}
+ for(let side of [-1,1]){
+ let gun=atk(a)&&side===1, sign=-side,travel=lock?0:clap;
+ let dist=lock?(a>=8?86:288-punch*103):352-321*travel;
+ hand(X+side*dist,682-18*travel-90*punch,sign,lock&&a>=8?.64:gun&&!travel?.55:.30-.27*travel,1.1,gun&&!travel?Math.min(2,a):0,1-.55*travel)
+ }
+}
+function impact(v,z,a,b){
+ let good=z.d[1],bad=z.d[0],col=good?gold:bad?red:blue;
+ let r=clamp(v/.8);
+ fade(.28*Math.sin(r*pi),()=>box(0,0,1280,720,0,navy));
+ if(good||bad){
+ fade(1-smooth((r-.18)/.52),()=>{
+ c.translate(640,362);c.rotate(good?-.38:.43);c.scale(smooth(r*7)+.05,1);
+ path('M-760 68 Q-90 -69 770 0 Q10 -15 -760 68',col);path('M-690 59 Q-100 -48 680 -2 Q60 -25 -690 59',cream)
+ })
+ }else fade(1-r,()=>{for(let j=0;j<3;j++)ring(640,400,50+200*r+j*16,col,7-j*2)});
+ fade(1-r,()=>{c.translate(640,386);for(let j=0;j<36;j++){c.rotate(2.4);let d=70+r*(150+j%7*45);box(d,0,10+j%6*9,3,2,j%2?cream:col)}});
+ fade(Math.min(1,(1-r)*8),()=>{
+ c.translate(640,344-12*smooth(r*4));c.rotate(-.045);
+ path('M-243 -48 L250 -48 227 49 -262 49Z',navy);box(-233,43,441,5,2,col);
+ label(names[a],-164,0,31,blue);label(names[b],159,0,31,'#ff9878');label(z.result,0,0,40,cream);
+ })
+}
+function draw(t){
+ let i=Math.min(9,Math.floor((t+1e-7)/cycle)),u=Math.max(0,t-cycle*i),s=state(i);
+ let end=s.end!==undefined||t>=24, pos=live?aim:pointer(i,u),a=pos?hit(...pos):8;
+ if(cost[a]>s.ji[0])a=8;
+ if(live&&u>=1.6&&!end&&choices[i]===undefined)choices[i]=a;
+ if(!end&&u>=1.6)a=live?choices[i]:me[i];
+ let b=he[i],z=end&&s.end!==undefined?s:settle(s,a,b,i),show=u>=1.6||end?z:s;
+ c.drawImage(bg,0,0,1280,720);
+ let shade=c.createLinearGradient(0,412,0,720);shade.addColorStop(0,'#11182b00');shade.addColorStop(1,'#0b122797');c.fillStyle=shade;c.fillRect(0,412,1280,308);
+ for(let j=0;j<46;j++)fade(.28+.23*Math.sin(j+t),()=>box((j*97+t*9)%1280,((j*133+800-t*9)%800),j%3+1,j%3+1,1,cream));
+ if(!end){
+ hands(u,a,b,false);
+ if(u<1.6)wheel(a,s,u);
+ hands(u,a,b,true);
+ if(u<1.6){if(pos&&!live)cursor(...pos)}
+ else impact(u-1.6,z,a,b);
+ }
+ badge(0,show);badge(1,show);
+ box(34,137,222,39,10,'#101a31dd');label('✿  开心小花',99,157,18,gold);
+ label(i%3===2?'+1 Ji':'再过 '+(2-i%3)+' 回合',204,157,15,i%3===2?blue:cream);
+ box(1032,137,214,39,10,'#101a31dd');label('第 '+String((s.end??i)+1).padStart(2,'0')+' 回合   /   10',1139,157,18);
+ if(!end){
+ let beatIdx=Math.min(2,Math.floor((u+.00001)/beat));
+ box(519,666,242,43,21,navy);
+ for(let n=0;n<3;n++){let x=569+71*n;label(['拍','拍','出'][n],x,687,n===beatIdx?27:18,n===beatIdx?gold:'#99acbe')}
+ box(28,655,240,47,10,navy);label(live?'实操   /   '+names[a]:'演示   /   '+names[a],148,678,21,blue);
+ if(live){box(960,655,300,47,10,navy);label('移动选招 · 未选自动普防',1110,678,18)}
+ }else{
+ box(0,0,1280,720,0,'#07132988');box(363,295,554,185,20,'#0a152beF');
+ label('来 Ji    /    课间对决      A · v0.1',640,336,21,gold);
+ label(!show.hp[1]?'胜利！':!show.hp[0]?'惜败':'演练结束',640,401,57);
+ label('我方剩余 '+show.hp[0]+' 血     ·     对方剩余 '+show.hp[1]+' 血',640,452,18,blue)
+ }
+}
+let origin=0,elapsed=0,paused=false,frame,ready=false;
+function loop(t){elapsed=(t-origin)/1000;draw(elapsed);if(elapsed<26&&state(Math.min(9,Math.floor(elapsed/cycle))).end===undefined)frame=requestAnimationFrame(loop);else pause.disabled=true}
+function begin(manual){cancelAnimationFrame(frame);live=manual;choices=[];aim=null;paused=false;pause.disabled=false;pause.textContent='暂停';origin=performance.now();frame=requestAnimationFrame(loop)}
+arena.onpointermove=e=>{if(live&&!paused){let r=arena.getBoundingClientRect();aim=[(e.clientX-r.left)*1280/r.width,(e.clientY-r.top)*720/r.height]}};
+arena.onpointerleave=()=>aim=null;
+again.onclick=()=>begin(false);tryit.onclick=()=>begin(true);
+pause.onclick=()=>{if(paused){origin=performance.now()-elapsed*1000;frame=requestAnimationFrame(loop)}else cancelAnimationFrame(frame);paused=!paused;pause.textContent=paused?'继续':'暂停'};
+bg.onload=()=>{ready=true;if(location.hash==='#render')draw(0);else begin(false)};
+bg.src='classroom_v0.1.png';
+</script></html>
