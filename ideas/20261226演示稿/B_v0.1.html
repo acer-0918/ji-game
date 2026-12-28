@@ -1,0 +1,186 @@
+<!doctype html><html lang="zh"><meta charset="UTF-8"><title>来 Ji · 天台对决 ｜ B v0.1</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#091221;color:#ffedcf;font:15px "Microsoft YaHei",sans-serif;display:grid;place-content:center;height:100dvh}main{width:min(100vw,calc((100dvh - 66px)*16/9),1600px)}canvas{width:100%;display:block;touch-action:none}footer{display:flex;align-items:center;gap:12px;padding:10px}span{margin-left:auto;color:#c0d4db}button{font:inherit;cursor:pointer;color:inherit;background:#192b40;border:1px solid #41556b;padding:7px 14px;border-radius:7px}button:hover{color:#ffcf79}@media(max-width:680px){span{display:none}}</style>
+<main><canvas id="arena" width="1280" height="720"></canvas><footer><button id="again">重播演示</button><button id="tryit">自己出招</button><button id="pause">暂停</button><span>来 Ji　/　B · v0.1　　单击选招 · 第三拍出手 · 空选普防</span></footer></main>
+<script>
+// v0.1 | 全部坐标在 1280×720 逻辑画布上。动画和离线渲染共享 draw(t)。
+const c=arena.getContext('2d'), bg=new Image(), pi=Math.PI, tau=2*pi, beat=.8, cycle=beat*3;
+const navy='#101a31',cream='#fff4d7',gold='#ffcf65',blue='#7ef2f5',red='#ff7655';
+const names=['蓄力','小刀','大刀','冰刀','火刀','鬼刀','六脉','大炮','普防','超防','无敌防'];
+const cost=[0,1,2,3,4,5,6,7,0,1,2], me=[1,8,8,0,2,0,4,1,0,2], he=[0,4,2,0,1,0,8,1,0,1];
+const atk=a=>a>0&&a<8?a:0, df=a=>[3,6,7][a-8]||0;
+const start=()=>({hp:[3,4],ji:[1,5]});
+function settle(s,a,b,i){
+ let z=[a,b],d=z.map((x,k)=>+(atk(z[1-k])>Math.max(atk(x),df(x)))),hp=s.hp.map((x,k)=>x-d[k]);
+ let ji=s.ji.map((x,k)=>x-cost[z[k]]+(z[k]===0?(k?1:3):0));
+ let flower=(i+2)%3===0&&Math.min(...hp)>0;
+ return {hp,ji,d,flower,result:d[0]?'受击  −1':d[1]?'命中  −1':atk(a)&&atk(b)?'相杀':atk(a)||atk(b)?'格挡':'蓄力'};
+}
+function next(s){return {...s,ji:[s.ji[0]+Number(s.flower),s.ji[1]]}}
+let live=false,choices=[],aim=null;
+function state(i){let s=start();for(let k=0;k<i;k++){let q=settle(s,live?choices[k]??8:me[k],he[k],k);if(Math.min(...q.hp)<=0)return {...q,end:k};s=next(q)}return s}
+function box(x,y,w,h,r,f){c.fillStyle=f;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()}
+function label(s,x,y,n,f=cream,weight=800,align='center'){c.fillStyle=f;c.font=weight+' '+n+'px "Microsoft YaHei","Segoe UI",sans-serif';c.textAlign=align;c.textBaseline='middle';c.fillText(s,x,y)}
+function path(p,f,l=0,edge=navy){let a=new Path2D(p);c.fillStyle=f;c.fill(a);if(l){c.strokeStyle=edge;c.lineWidth=l;c.lineJoin='round';c.stroke(a)}}
+function ring(x,y,r,col,w=1,a=0,b=tau){c.beginPath();c.arc(x,y,r,a,b);c.strokeStyle=col;c.lineWidth=w;c.stroke()}
+function fade(a,fn){c.save();c.globalAlpha*=Math.max(0,Math.min(1,a));fn();c.restore()}
+const clamp=x=>Math.max(0,Math.min(1,x)),smooth=x=>(x=clamp(x),x*x*(3-2*x)),mix=(x,y,t)=>x+(y-x)*smooth(t);
+// B | 角色表每行四帧，待机、拍掌、进攻、后仰。角色不做拉伸。
+const poses=new Image(),ink='#10132a',cyan='#54ffff',amber='#ff9c43',white='#fffde5';
+let ready=false,paused=false,handle,zero,clock=0,manual=8,last=-1,sound=null,hover=-1;
+function tag(x,y,w,h,f,border=ink){
+ c.save();c.translate(x,y);c.transform(1,0,-.16,1,0,0);box(-w/2,-h/2,w,h,4,f);c.lineWidth=3;c.strokeStyle=border;c.stroke();c.restore()
+}
+function bold(str,x,y,sz,col=white){
+ c.save();c.translate(x,y);c.transform(1,0,-.12,1,0,0);c.lineWidth=sz*.16;c.lineJoin='round';c.strokeStyle=ink;
+ c.textAlign='center';c.textBaseline='middle';c.font='1000 '+sz+'px "Microsoft YaHei", sans-serif';c.strokeText(str,0,0);c.fillStyle=col;c.fillText(str,0,0);c.restore()
+}
+function hud(k,s){
+ let x=k?1060:220,f=k?amber:cyan;
+ tag(x,60,368,82,ink,f);label(k?'坦克':'刺客',x-120,48,27);
+ bold(s.ji[k]+' Ji',x+114,49,30,f);
+ for(let n=0;n<(k?4:3);n++)box(x-68+33*n,41,28,16,2,s.hp[k]>n?f:'#474967')
+ for(let n=0;n<7;n++)box(x-164+46*n,75,41,11,0,n<s.ji[k]?gold:'#414566')
+}
+function point(a){return a>0&&a<8?[640+(a-4)*120,610]:[325+(a?a-7:0)*210,675]}
+function hit(x,y){return cost.findIndex((_,a)=>{let [u,v]=point(a);return Math.abs(y-v)<29&&Math.abs(x-u+.16*(y-v))<(atk(a)?59:104)})}
+function pointer(i,u){let q=point([9,8,8,8,1,8,2,8,8,1][i]);return point(me[i]).map((n,k)=>mix(q[k],n,(u-.78)/.48)+[32,12][k])}
+function bar(i,u,a,s){
+ box(0,565,1280,155,0,'#0b1026f8');box(0,565,1280,3,0,'#556285');
+ box(0,565,1280*clamp(u/1.6),3,0,gold);
+ for(let k=0;k<11;k++){
+ let [x,y]=point(k),ok=s.ji[0]>=cost[k],active=a===k;
+ tag(x,y,atk(k)?109:199,51,active?gold:ok?'#274765':'#20263f',active?cream:live&&hover===k?white:ok?'#6997b9':'#363e59');
+ label((atk(k)?k+'  ':'')+names[k],x,y,21,active?ink:ok?white:'#929bb4')
+ }
+ bold('✿ 小花',108,612,22,gold);label(i%3===2?'+1 Ji':'再过 '+(2-i%3)+' 回合',108,648,17);
+ bold(live?'实操':'演示',1171,611,22,cyan);label('第 '+(i+1)+' / 10 回合',1171,649,17)
+ if(!live&&u<1.6){c.save();c.translate(...pointer(i,u));path('M0 0 L5 32 13 23 22 36 29 32 20 19 33 17Z',white,3);c.restore()}
+}
+function shine(x,y,r,f){
+ let g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,f);g.addColorStop(1,f+'00');c.fillStyle=g;c.fillRect(x-r,y-r,2*r,2*r)
+}
+function sparks(x,y,r,f,n){
+ fade(1-r,()=>{c.translate(x,y);c.shadowColor=f;c.shadowBlur=8;
+ for(let j=0;j<n;j++){c.rotate(2.4);let d=(30+r*250)*(.5+(j%7)/7);box(d,0,(1-r)*(12+j%6*13),j%5+2,0,j%2?white:f)}
+ ring(0,0,150*r+14,f,6*(1-r)+1)})
+}
+function actor(k,action,u,dmg){
+ let v=u-1.6,dir=k?-1:1,f=k?amber:cyan,base=k?979:301;
+ let clap=v<0&&u%.8<.18,hitTime=clamp((v-.16)/.61),fly=Math.sin(pi*Math.sqrt(hitTime));
+ let pose=clap?1:0,x=base,y=539;
+ if(v>=0&&v<.69){
+ pose=atk(action)?2:1;
+ if(atk(action))x+=dir*88*smooth(v/.12)*(1-smooth((v-.46)/.23));
+ if(dmg&&v>=.16){pose=3;x=base-dir*92*fly;y-=40*fly}
+ }
+ c.save();c.translate(x,539);c.scale(1,.12);box(-142,-126,284,252,126,'#24152d88');c.restore();
+ let w=377,h=w*443/443;
+ function sprite(cx){
+ c.save();c.translate(Math.round(cx),Math.round(y));c.scale(dir,1);
+ c.drawImage(poses,Math.round(pose*443.5)+1,k*444,441,442,-w/2,-h,w,h);c.restore()
+ }
+ if(pose===2)fade(.18,()=>sprite(x-dir*55));
+ sprite(x);
+ let px=x+dir*(pose===2?171:29),py=pose===2?284:324;
+ if(clap)sparks(px,py,u%.8/.18,gold,10)
+ if(v<0||v>.68||dmg&&v>.16)return;
+ if(action===0){
+ fade(Math.sin(pi*v/.69),()=>{
+ shine(px,py,130,f);ring(px,py,26+v*42,white,4);
+ for(let j=0;j<32;j++){let a=j*2.4+v*3,r=18+(j*53+165-v*222)%140;box(px+r*Math.cos(a),py+r*Math.sin(a),6,6,0,white)}
+ });return}
+ if(action>=8){
+ fade(1-smooth((v-.45)/.23),()=>{c.translate(x+dir*140,335);c.scale(dir*.54,1);
+ for(let j=0;j<=action-8;j++)ring(0,0,135+j*17,f,9,-1.55,1.55);
+ c.shadowColor=f;c.shadowBlur=22;
+ path('M0 -142 L125 -92 L110 38 L9 148 L-64 38 L-72 -92Z',f+'44',6,f);
+ path('M-4 -60 L72 -29 L60 22 L9 70 L-24 22 L-30 -29Z',f+'55',5,white)
+ });return}
+ shine(px,py,42,f)
+}
+// 释放到接触留 160ms，同一招在对拼、命中、格挡时有不同落点。
+function attack(k,a,b,z,v){
+ if(!atk(a)||v<0||v>.56)return;
+ let dir=k?-1:1,x=k?733:547,f=a>=4?'#ff6523':k?amber:cyan;
+ let len=atk(b)&&!z.d[1-k]?93:b>=8&&!z.d[1-k]?205:417;
+ let t=smooth(v/.16),wide=a>=4?2.2:1;
+ fade(1-smooth((v-.16)/.32),()=>{
+ c.translate(x,284);c.scale(dir,1);c.shadowBlur=17;c.shadowColor=f;
+ let l=len*t;
+ for(let j=0;j<(a>=4?19:6);j++){
+ let y=(j%2?1:-1)*j*3*Math.sin(v*15+j*1.32);
+ box(l*(j%7)/9,y,l*(1-j%7/9),3+j%4,0,j%2?f:gold)
+ }
+ c.scale(l/420,wide);path('M0 0 Q210 -42 453 0 Q150 36 0 0',f);
+ path('M0 0 Q330 -14 466 0 Q250 14 0 0',white);
+ })
+ if(v>=.16&&z.d[1-k]){
+ fade(1-smooth((v-.2)/.34),()=>{c.translate(k?301:979,298);c.scale(dir,1);c.rotate(-.82);
+ c.shadowColor=f;c.shadowBlur=20;
+ for(let j=0;j<(a===2?2:1);j++){c.translate(0,j*50);
+ path('M-295 28 Q-45 -83 278 -18 Q20 -36 -295 28',f);
+ path('M-276 24 Q-45 -55 278 -18 Q20 -32 -276 24',white)}
+ if(a>=4){c.rotate(.82);for(let j=0;j<22;j++){let y=240-((j*79+v*800)%350);let x=(j*37)%260-130;path('M'+x+' '+y+' l-12 -42 31 -82 -7 69 15 20 Z',j%2?gold:f)}}
+ })
+ }
+}
+function draw(t){
+ let i=Math.min(9,Math.floor((t+1e-7)/cycle)),u=Math.max(0,t-i*cycle),v=u-1.6,s=state(i);
+ if(live&&v>=0&&choices[i]===undefined){choices[i]=manual;manual=8}
+ let a=live?choices[i]??manual:u<1.05?[9,8,8,8,1,8,2,8,8,1][i]:me[i],b=he[i];
+ let end=s.end!==undefined||t>=24,z=s.end!==undefined?s:settle(s,a,b,i),st=end||v>=.16?z:s;
+ let r=clamp((v-.16)/.58),hitNow=z.d.some(Boolean),force=hitNow?1:.4;
+ c.save();c.beginPath();c.rect(0,0,1280,565);c.clip();
+ let shake=force*(r>0?1-smooth(r*3.5):0)*10;
+ c.translate(640+shake*Math.sin(t*182),320+shake*Math.cos(t*137));
+ let zoom=1+force*.079*Math.sin(pi*r);c.scale(zoom,zoom);c.translate(-640,-320);
+ c.drawImage(bg,-18,-38,1316,690);
+ for(let j=0;j<30;j++){let x=(184*j+112*t)%1370-40,y=123+(j*73)%370+Math.sin(t*4+j)*22;box(x,y,7,3,0,'#ffdd78')}
+ if(v>=0&&v<.64)fade(.38*Math.sin(pi*v/.64),()=>box(-50,-50,1400,710,0,'#0c0b31'));
+ actor(0,a,u,z.d[0]);actor(1,b,u,z.d[1]);
+ attack(0,a,b,z,v);attack(1,b,a,z,v);
+ if(!end&&v>=.16&&(atk(a)||atk(b))){
+ let x=hitNow?(z.d[0]?301:979):atk(a)&&atk(b)?640:atk(a)?752:528;
+ sparks(x,289,r,hitNow?gold:cyan,45);
+ fade(1-r,()=>shine(x,289,140,white))
+ }
+ c.restore();
+ hud(0,st);hud(1,st);
+ let n=Math.min(2,Math.floor((u+.0001)/beat));
+ for(let j=0;j<3;j++){
+ let x=535+105*j;tag(x,59,92,56,j===n?gold:ink,j===n?cream:'#6877a8');
+ label('拍拍出'[j],x,59,30,j===n?ink:cream)}
+ if(v>=0&&!end){
+ bold(names[a],300,139,39,cyan);bold(names[b],980,139,39,amber);
+ if(v>=.16){
+ let caption=z.result==='相杀'?'相消':a===4&&b===8?'破防  −1':z.result;
+ bold(caption,640,190-19*smooth(r*4),48,hitNow?gold:white)
+ }}
+ bar(i,u,a,s);
+ if(end){box(0,0,1280,720,0,'#080d23aa');bold(!z.hp[1]?'胜 利 ！':!z.hp[0]?'惜 败':'演练结束',640,316,89,gold);bold('天台对决    /    '+z.hp[0]+'  :  '+z.hp[1],640,421,32)}
+}
+function tick(now){
+ clock=(now-zero)/1000;
+ let i=Math.min(9,Math.floor(clock/cycle)),u=clock-i*cycle;
+ draw(clock);
+ let n=Math.floor(clock/.8);
+ if(sound&&last!==n&&clock<24){
+ last=n;let osc=sound.createOscillator(),g=sound.createGain(),t=sound.currentTime;
+ osc.type='triangle';osc.frequency.value=n%3===2?200:850;osc.frequency.exponentialRampToValueAtTime(65,t+.105);
+ g.gain.setValueAtTime(.33,t);g.gain.exponentialRampToValueAtTime(.001,t+.12);osc.connect(g).connect(sound.destination);osc.start();osc.stop(t+.13)}
+ if(clock<26&&state(i).end===undefined)handle=requestAnimationFrame(tick);else pause.disabled=true
+}
+function startMode(m){
+ cancelAnimationFrame(handle);live=m;choices=[];manual=8;last=-1;clock=0;paused=false;pause.disabled=false;pause.textContent='暂停';zero=performance.now();handle=requestAnimationFrame(tick)
+}
+function unlock(){sound??=new AudioContext();sound.resume()}
+function locate(e){let rect=arena.getBoundingClientRect();return hit((e.clientX-rect.left)*1280/rect.width,(e.clientY-rect.top)*720/rect.height)}
+arena.onpointermove=e=>{hover=locate(e);arena.style.cursor=live&&hover>=0?'pointer':'default'};
+arena.onpointerdown=e=>{let k=locate(e),i=Math.floor(clock/cycle);if(!live||paused||clock-i*cycle>=1.6||i>=10)return;
+ if(k>=0&&state(i).ji[0]>=cost[k])manual=k};
+again.onclick=()=>{unlock();startMode(false)};tryit.onclick=()=>{unlock();startMode(true)};
+pause.onclick=()=>{if(paused){zero=performance.now()-clock*1000;handle=requestAnimationFrame(tick)}else cancelAnimationFrame(handle);paused=!paused;pause.textContent=paused?'继续':'暂停'};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&live&&!paused&&!pause.disabled)pause.click()});
+bg.src='roof_v0.1.png';poses.src='poses_v0.1.png';
+Promise.all([bg.decode(),poses.decode()]).then(()=>{ready=true;if(location.hash==='#render')draw(0);else startMode(false)})
+</script></html>
